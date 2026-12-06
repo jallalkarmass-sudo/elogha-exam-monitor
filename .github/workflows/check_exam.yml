@@ -1,0 +1,75 @@
+name: Surveillance 24/24h Session Examen Elogha
+
+on:
+  schedule:
+    # Vérification automatique toutes les 5 minutes 24h/24 (100 % gratuit sur dépôt public)
+    - cron: '*/5 * * * *'
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "Mode d'exécution"
+        required: true
+        default: 'check'
+        type: choice
+        options:
+          - check
+          - test_email
+
+concurrency:
+  group: elogha-exam-monitor
+  cancel-in-progress: false
+
+jobs:
+  check-exam:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+
+    steps:
+      - name: Récupération du code
+        uses: actions/checkout@v4
+
+      - name: Configuration Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: 'pip'
+
+      - name: Installation des dépendances
+        run: pip install -r requirements.txt
+
+      - name: Restauration de l'état anti-spam (sans aucun cookie ni secret)
+        uses: actions/cache/restore@v4
+        with:
+          path: data/state.json
+          key: elogha-state-${{ github.run_id }}
+          restore-keys: |
+            elogha-state-
+
+      - name: Vérification Elogha & alerte email
+        env:
+          ELOGHA_PAGE_URL: 'https://elogha-sup.uae.ac.ma/apprentissage/lang/ang'
+          ELOGHA_EXAM_API: 'https://elogha-sup.uae.ac.ma/student/exam-session/active'
+          ALERT_EMAIL_TO: ${{ secrets.ALERT_EMAIL_TO }}
+          SMTP_HOST: 'smtp.gmail.com'
+          SMTP_PORT: '465'
+          SMTP_USE_SSL: 'true'
+          SMTP_USER: ${{ secrets.SMTP_USER }}
+          SMTP_PASSWORD: ${{ secrets.SMTP_PASSWORD }}
+          ELOGHA_COOKIES_JSON: ${{ secrets.ELOGHA_COOKIES_JSON }}
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+          WINDOWS_POPUP_ALERT: 'false'
+          WINDOWS_SOUND_ALERT: 'false'
+        run: |
+          mkdir -p data
+          if [ "${{ github.event.inputs.mode }}" = "test_email" ]; then
+            python monitor.py --test-alert
+          else
+            python monitor.py --once
+          fi
+
+      - name: Sauvegarde de l'état anti-spam uniquement
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: data/state.json
+          key: elogha-state-${{ github.run_id }}
