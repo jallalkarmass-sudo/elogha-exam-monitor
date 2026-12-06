@@ -130,15 +130,28 @@ def sync_cookies_to_github(cookies_path: Path) -> None:
     """Si GITHUB_REPO est défini dans .env et gh CLI est connecté, envoie automatiquement
     data/cookies.json vers le secret GitHub Actions ELOGHA_COOKIES_JSON."""
     repo = os.environ.get("GITHUB_REPO", "").strip()
+    gh_user = os.environ.get("GITHUB_USER", "").strip()
     if not repo or not shutil.which("gh"):
         return
     try:
+        env = os.environ.copy()
+        if gh_user:
+            tok = subprocess.run(
+                ["gh", "auth", "token", "--user", gh_user],
+                text=True,
+                capture_output=True,
+                timeout=10,
+            )
+            if tok.returncode == 0 and tok.stdout.strip():
+                env["GH_TOKEN"] = tok.stdout.strip()
+
         payload = cookies_path.read_text(encoding="utf-8")
         res = subprocess.run(
             ["gh", "secret", "set", "ELOGHA_COOKIES_JSON", "--repo", repo],
             input=payload,
             text=True,
             capture_output=True,
+            env=env,
             timeout=25,
         )
         if res.returncode == 0:
@@ -146,6 +159,7 @@ def sync_cookies_to_github(cookies_path: Path) -> None:
             subprocess.run(
                 ["gh", "workflow", "run", "check_exam.yml", "--repo", repo, "-f", "mode=test_email"],
                 capture_output=True,
+                env=env,
                 timeout=20,
             )
             print("[OK] Vérification cloud GitHub Actions déclenchée (email de confirmation en cours)...")
